@@ -1,20 +1,47 @@
 import { useState } from 'react';
 import { Line } from 'react-chartjs-2';
+import zoomPlugin from 'chartjs-plugin-zoom';
 import { Chart as ChartJS } from 'chart.js/auto'; 
+ChartJS.register(zoomPlugin);
 import './App.css';
 
 function App() {
-  const [rows, setRows] = useState(5);
-  const [columns, setColumns] = useState(5);
+
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
   const [hoveredColumn, setHoveredColumn] = useState<number | null>(null);
+  const [selectedRow, setSelectedRow] = useState<number | null>(null);
+  const [selectedColumn, setSelectedColumn] = useState<number | null>(null);
 
+  const [propertyTaxes, setPropertyTaxes] = useState(3000);
+  const [HOA, setHOA] = useState(0);
+  const [closingCosts, setClosing] = useState(18000);
+  const [interestRate, setInterest] = useState(6.5);
+  const [salePriceGap, setPriceGap] = useState(2500);
+  const [downPaymentGap, setDownPaymentGap] = useState(2500);
+  const USFormatter = new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+  });
   // Generate table dynamically
   const generateTable = () => {
     const table = [];
+    const rows = Math.floor(400000 / downPaymentGap); // Rows now represent down payments
+    const columns = Math.floor(400000 / salePriceGap); // Columns now represent sale prices
+  
     for (let i = 0; i <= rows; i++) {
       const row = [];
+      const totalMonths = 30 * 12; // 30 years in months
+      
       for (let j = 0; j <= columns; j++) {
+        const loanAmount = (j * salePriceGap) - (i * downPaymentGap) 
+      const monthlyInterestRate = interestRate / 100 / 12; // Monthly interest rate
+      const monthlyPropertyTax = propertyTaxes / 12; // Monthly property tax
+  
+      // Calculate fixed monthly payment (PITI - Principal, Interest, Taxes, Insurance)
+      const monthlyPayment =
+        (loanAmount * monthlyInterestRate) /
+          (1 - Math.pow(1 + monthlyInterestRate, -totalMonths)) +
+        monthlyPropertyTax + HOA;
         if (i === 0 && j === 0) {
           row.push(<th key={`${i}-${j}`} className="fixed-corner"></th>);
         } else if (i === 0) {
@@ -23,7 +50,7 @@ function App() {
               key={`${i}-${j}`}
               className={`fixed-header ${hoveredColumn === j ? 'highlight' : ''}`}
             >
-              Col {j}
+              Sale Price {USFormatter.format(j * salePriceGap)}
             </th>
           );
         } else if (j === 0) {
@@ -32,7 +59,7 @@ function App() {
               key={`${i}-${j}`}
               className={`fixed-column ${hoveredRow === i ? 'highlight' : ''}`}
             >
-              Row {i}
+              Down Payment {USFormatter.format(i * downPaymentGap)}
             </td>
           );
         } else {
@@ -47,8 +74,15 @@ function App() {
                 setHoveredRow(null);
                 setHoveredColumn(null);
               }}
+              onClick={() => {
+                setSelectedRow(i);
+                setSelectedColumn(j);
+              }}
+              className={`${
+                selectedRow === i && selectedColumn === j ? 'selected' : ''
+              }`}
             >
-              {`(${i}, ${j})`}
+              {USFormatter.format(monthlyPayment)}
             </td>
           );
         }
@@ -57,55 +91,178 @@ function App() {
     }
     return table;
   };
-
   // Generate chart data based on the hovered cell
   const generateChartData = () => {
-    if (hoveredRow === null || hoveredColumn === null) {
+    if (selectedRow === null || selectedColumn === null) {
       return {
         labels: [],
         datasets: [],
       };
     }
+    //Generate labels for each month from the current month to 30 years in the future
+    const data = []; 
 
-    const labels = Array.from({ length: columns }, (_, i) => `Col ${i + 1}`);
-    const data = Array.from({ length: columns }, (_, i) => hoveredRow * i + hoveredColumn);
+    const currentDate = new Date();
+    const totalMonths = 30 * 12; // 30 years in months
+    const loanAmount = (selectedColumn * salePriceGap) - (selectedRow * downPaymentGap) 
+    const monthlyInterestRate = interestRate / 100 / 12; // Monthly interest rate
+    const monthlyPropertyTax = propertyTaxes / 12; // Monthly property tax
+
+    // Calculate fixed monthly payment (PITI - Principal, Interest, Taxes, Insurance)
+    const monthlyPayment =
+      (loanAmount * monthlyInterestRate) /
+        (1 - Math.pow(1 + monthlyInterestRate, -totalMonths)) +
+      monthlyPropertyTax + HOA;
+
+    let loanRemaining = loanAmount;
+    let principalPaid = 0;
+    let interestAndTaxPaid = closingCosts;
+    let totalPaid = closingCosts;
+    const loanRemainingArr = [];
+
+    const principalPaidArr = [];
+    const interestAndTaxPaidArr = [];
+    const totalPaidArr = [];
+    const labels = [];
+
+    for (let i = 0; i < totalMonths; i++) {
+      const currentInterest = loanRemaining * monthlyInterestRate; // Interest for the current month
+      const currentPrincipal = monthlyPayment - currentInterest - monthlyPropertyTax - HOA; // Principal for the current month
+
+      // Update loan remaining
+      loanRemaining -= currentPrincipal;
+      loanRemainingArr.push(loanRemaining);
+
+      principalPaid += (currentPrincipal);
+      interestAndTaxPaid += (currentInterest + monthlyPropertyTax + HOA);
+      totalPaid += (currentPrincipal + currentInterest + monthlyPropertyTax + HOA);
+      // Push values into arrays
+      principalPaidArr.push(principalPaid);
+      interestAndTaxPaidArr.push(interestAndTaxPaid);
+      totalPaidArr.push(totalPaid);
+
+      // Generate labels for each month
+      const year = currentDate.getFullYear();
+      const month = currentDate.getMonth();
+      labels.push(
+        new Date(year, month + i).toLocaleString('default', { month: 'short', year: 'numeric' })
+      );
+    }
 
     return {
       labels,
       datasets: [
         {
-          label: `Row ${hoveredRow}, Col ${hoveredColumn}`,
-          data,
+          label: `loanRemaining`,
+          data: loanRemainingArr,
           borderColor: '#0fd5c8',
-          backgroundColor: 'rgb(214, 214, 214)',
-          fill: true,
+          fill: false,
+        },
+        {
+          label: `Principal Paid`,
+          data: principalPaidArr,
+          borderColor:'#e27c22',
+          fill: false,
+        },
+        {
+          label: `Interest and Tax`,
+          data: interestAndTaxPaidArr,
+          borderColor:'#d50f93',
+          fill: false,
+        },
+        {
+          label: `Total Paid`,
+          data: totalPaidArr,
+          borderColor:'#62e80f',
+          fill: false,
         },
       ],
     };
   };
-
+  const options = {
+    responsive: true,
+    maintainAspectRatio: false, // Allows the chart to fill the container's height
+    plugins: {
+      legend: {
+        position: 'top',
+      },
+      // 4. Configure the zoom plugin settings
+      zoom: {
+        zoom: {
+          wheel: {
+            enabled: true, // Enable zooming with the mouse wheel
+          },
+          pinch: {
+            enabled: true, // Enable zooming with pinch gestures on touch screens
+          },
+          mode: 'x', // Zoom direction: 'x', 'y', or 'xy'
+        },
+        pan: {
+          enabled: true, // Enable panning
+          mode: 'x', // Pan direction: 'x', 'y', or 'xy'
+        },
+      },
+    }
+  };
   return (
     <div className="app">
       {/* Inputs */}
       <div className="inputs">
         <label>
-          Rows:
+          Property Taxes:
           <input
             type="number"
-            value={rows}
-            onChange={(e) => setRows(Number(e.target.value))}
+            value={propertyTaxes}
+            onChange={(e) => setPropertyTaxes(Number(e.target.value))}
             min="1"
           />
         </label>
         <label>
-          Columns:
+          HOA:
           <input
             type="number"
-            value={columns}
-            onChange={(e) => setColumns(Number(e.target.value))}
+            value={HOA}
+            onChange={(e) => setHOA(Number(e.target.value))}
             min="1"
           />
         </label>
+        <label>
+          Closing Costs:
+          <input
+            type="number"
+            value={closingCosts}
+            onChange={(e) => setClosing(Number(e.target.value))}
+            min="1"
+          />
+        </label>
+        <label>
+          Interest Rate:
+          <input
+            type="number"
+            value={interestRate}
+            onChange={(e) => setInterest(Number(e.target.value))}
+            min="1"
+          />
+        </label>
+        <label>
+          Sale Price Spacing:
+          <input
+            type="number"
+            value={salePriceGap}
+            onChange={(e) => setPriceGap(Number(e.target.value))}
+            min="1"
+          />
+        </label>
+        <label>
+          Down Payment Spacing:
+          <input
+            type="number"
+            value={downPaymentGap}
+            onChange={(e) => setDownPaymentGap(Number(e.target.value))}
+            min="1"
+          />
+        </label>        
+       
       </div>
 
       {/* Scrollable Table */}
@@ -117,7 +274,9 @@ function App() {
 
       {/* Line Chart */}
       <div className="chart-container">
-        <Line data={generateChartData()} />
+        <div style={{ position: 'relative', height: '600px', width: '100%' }}>
+          <Line data={generateChartData()} options={options} />
+        </div>
       </div>
     </div>
   );

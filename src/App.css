@@ -61,3 +61,8 @@ td:hover {
   margin-top: 20px;
   height: 300px;
 }
+
+.selected {
+  background-color: #0fd5c8;
+  color: white;
+}
